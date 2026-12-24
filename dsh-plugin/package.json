@@ -1,0 +1,20 @@
+{
+  "name": "dsh-ps-chat-host",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Loopback chat backend for the Photoshop 鲸鲸 panel, using a DSH Agent Session.",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

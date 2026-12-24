@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>鲸鲸 · PS Chat</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+    <header class="top">
+      <div class="brand">
+        <div class="orb"><span>鲸</span></div>
+        <div class="brand-text">
+          <div class="title">鲸鲸</div>
+          <div class="subtitle">Photoshop 搭子</div>
+        </div>
+      </div>
+      <div class="status" id="status">
+        <span class="dot" id="statusDot"></span>
+        <span id="statusText">连接中</span>
+      </div>
+    </header>
+
+    <div class="docbar">
+      <span class="doc-label">当前文档</span>
+      <span class="doc-name" id="docName">读取中…</span>
+      <button class="doc-action" id="archiveBtn" type="button" hidden>旧历史</button>
+    </div>
+
+    <main id="messages" aria-live="polite">
+      <div class="msg bot">
+        <div class="avatar">鲸</div>
+        <div class="bubble">主人，本鲸在这儿。直接说要改什么，比如“把背景换成白色”。</div>
+      </div>
+    </main>
+
+    <footer>
+      <div class="chips" id="chips">
+        <button type="button" data-prompt="把当前文档的背景换成纯白色，保留主体和图层。">背景换白</button>
+        <button type="button" data-prompt="看一下当前文档：有多少图层、当前选区和画布尺寸。">看看文档</button>
+        <button type="button" data-prompt="给当前画面加一层轻微对比度，不要破坏原图。">轻调对比度</button>
+        <button type="button" data-prompt="把刚才的修改另存一份 PSD，保留原文件。">另存 PSD</button>
+      </div>
+      <div class="composer">
+        <textarea id="input" rows="1" placeholder="告诉本鲸要改什么…" autocomplete="off" spellcheck="false"></textarea>
+        <button id="send" type="button" title="发送（Enter）">发送</button>
+      </div>
+      <div class="hint" id="hintText">Enter 发送 · Shift+Enter 换行 · 本鲸会直接操作 Photoshop</div>
+    </footer>
+  </div>
+  <script src="panel.js"></script>
+</body>
+</html>

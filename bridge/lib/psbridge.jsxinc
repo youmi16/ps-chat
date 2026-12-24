@@ -1,0 +1,306 @@
+// Photoshop Bridge helper library (ExtendScript ES3, ASCII-only source).
+// Included by action scripts. Writes JSON that is safe to pass through COM.
+
+var PSB = {};
+PSB.BRIDGE_VERSION = "1.0.0";
+
+PSB.quote = function (value) {
+    var s = String(value);
+    var out = '"';
+    for (var i = 0; i < s.length; i++) {
+        var c = s.charCodeAt(i);
+        if (c === 34) out += '\\"';
+        else if (c === 92) out += '\\\\';
+        else if (c === 8) out += '\\b';
+        else if (c === 9) out += '\\t';
+        else if (c === 10) out += '\\n';
+        else if (c === 12) out += '\\f';
+        else if (c === 13) out += '\\r';
+        else if (c < 32 || c > 126) {
+            var h = c.toString(16);
+            while (h.length < 4) h = "0" + h;
+            out += '\\u' + h;
+        } else {
+            out += s.charAt(i);
+        }
+    }
+    return out + '"';
+};
+
+PSB.json = function (value, depth) {
+    depth = depth || 0;
+    if (depth > 16) return '"[depth]"';
+    if (value === null || value === undefined) return "null";
+    var t = typeof value;
+    if (t === "string") return PSB.quote(value);
+    if (t === "number") return isFinite(value) ? String(value) : "null";
+    if (t === "boolean") return value ? "true" : "false";
+    if (t === "function") return '"[function]"';
+    var parts = [];
+    var i;
+    var isArray = (value instanceof Array) || (Object.prototype.toString.call(value) === "[object Array]");
+    if (isArray) {
+        for (i = 0; i < value.length; i++) parts.push(PSB.json(value[i], depth + 1));
+        return "[" + parts.join(",") + "]";
+    }
+    for (var k in value) {
+        if (Object.prototype.hasOwnProperty.call(value, k)) {
+            parts.push(PSB.quote(k) + ":" + PSB.json(value[k], depth + 1));
+        }
+    }
+    return "{" + parts.join(",") + "}";
+};
+
+PSB.parseHex = function (hex) {
+    var h = String(hex || "").replace(/^#/, "");
+    if (h.length === 3) h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2);
+    if (!/^[0-9a-fA-F]{6}$/.test(h)) throw new Error("color must be a hex RGB value such as #FFFFFF");
+    return {
+        r: parseInt(h.substr(0, 2), 16),
+        g: parseInt(h.substr(2, 2), 16),
+        b: parseInt(h.substr(4, 2), 16),
+        hex: "#" + h.toUpperCase()
+    };
+};
+
+PSB.solid = function (hex) {
+    var p = PSB.parseHex(hex);
+    var color = new SolidColor();
+    color.rgb.red = p.r;
+    color.rgb.green = p.g;
+    color.rgb.blue = p.b;
+    return color;
+};
+
+PSB.selectionBounds = function (doc) {
+    try {
+        var b = doc.selection.bounds;
+        return {
+            x: Number(b[0].as("px")),
+            y: Number(b[1].as("px")),
+            width: Number(b[2].as("px") - b[0].as("px")),
+            height: Number(b[3].as("px") - b[1].as("px"))
+        };
+    } catch (e) {
+        return null;
+    }
+};
+
+PSB.layerInfo = function (layer, depth, maxDepth, bag, index) {
+    if (bag.count >= bag.max) {
+        bag.truncated = true;
+        return null;
+    }
+    bag.count++;
+    var o = {
+        index: index,
+        name: String(layer.name),
+        type: String(layer.typename),
+        visible: Boolean(layer.visible),
+        opacity: Number(layer.opacity)
+    };
+    try { o.id = Number(layer.id); } catch (e) {}
+    try { o.kind = String(layer.kind); } catch (e) {}
+    try { o.blendMode = String(layer.blendMode); } catch (e) {}
+    try { o.isBackgroundLayer = Boolean(layer.isBackgroundLayer); } catch (e) {}
+    try { o.allLocked = Boolean(layer.allLocked); } catch (e) {}
+    try {
+        var b = layer.bounds;
+        o.bounds = {
+            x: Number(b[0].as("px")),
+            y: Number(b[1].as("px")),
+            width: Number(b[2].as("px") - b[0].as("px")),
+            height: Number(b[3].as("px") - b[1].as("px"))
+        };
+    } catch (e) {}
+    if (layer.typename === "LayerSet") {
+        if (depth < maxDepth) {
+            var children = [];
+            for (var i = 0; i < layer.layers.length; i++) {
+                if (bag.count >= bag.max) {
+                    bag.truncated = true;
+                    break;
+                }
+                var child = PSB.layerInfo(layer.layers[i], depth + 1, maxDepth, bag, i);
+                if (child) children.push(child);
+            }
+            o.layers = children;
+            try { o.layerCount = Number(layer.layers.length); } catch (e) {}
+        } else {
+            bag.truncated = true;
+        }
+    }
+    return o;
+};
+
+PSB.findLayer = function (container, name) {
+    var target = String(name);
+    for (var i = 0; i < container.layers.length; i++) {
+        var layer = container.layers[i];
+        if (String(layer.name) === target) return layer;
+        if (layer.typename === "LayerSet") {
+            var found = PSB.findLayer(layer, name);
+            if (found) return found;
+        }
+    }
+    return null;
+};
+
+PSB.requireDoc = function (args) {
+    if (!app.documents.length) throw new Error("No document is open in Photoshop.");
+    var doc = app.activeDocument;
+    if (args && args.expectedDocId !== undefined && args.expectedDocId !== null && String(args.expectedDocId) !== "null") {
+        var actualId = null;
+        try { actualId = String(doc.id); } catch (e) {}
+        if (actualId === null || actualId !== String(args.expectedDocId)) {
+            throw new Error("Active document id mismatch: expected " + args.expectedDocId + ", got " + actualId);
+        }
+    }
+    if (args && args.expectedName !== undefined && args.expectedName !== null && String(args.expectedName) !== "null") {
+        if (String(doc.name) !== String(args.expectedName)) {
+            throw new Error("Active document name mismatch: expected " + args.expectedName + ", got " + doc.name);
+        }
+    }
+    return doc;
+};
+
+PSB.buildState = function (args) {
+    args = args || {};
+    var maxLayers = args.maxLayers ? Number(args.maxLayers) : 100;
+    var maxDepth = args.maxDepth !== undefined ? Number(args.maxDepth) : 4;
+    var includeLayers = args.includeLayers !== false;
+    if (!app.documents.length) {
+        return {
+            ok: true,
+            bridgeVersion: PSB.BRIDGE_VERSION,
+            photoshopVersion: app.version,
+            documentOpen: false,
+            openDocuments: []
+        };
+    }
+    var doc = app.activeDocument;
+    var info = {
+        ok: true,
+        bridgeVersion: PSB.BRIDGE_VERSION,
+        photoshopVersion: app.version,
+        documentOpen: true,
+        documentCount: app.documents.length
+    };
+    try { info.id = Number(doc.id); } catch (e) { info.id = null; }
+    info.name = String(doc.name);
+    info.saved = Boolean(doc.saved);
+    try { info.path = doc.fullName.fsName; } catch (e) { info.path = null; }
+    try { info.width = Number(doc.width.as("px")); } catch (e) {}
+    try { info.height = Number(doc.height.as("px")); } catch (e) {}
+    try { info.resolution = Number(doc.resolution); } catch (e) {}
+    try { info.mode = String(doc.mode); } catch (e) {}
+    try { info.bitsPerChannel = String(doc.bitsPerChannel); } catch (e) {}
+    try { info.colorProfile = String(doc.colorProfileName); } catch (e) {}
+    try { info.activeLayer = String(doc.activeLayer.name); } catch (e) {}
+    try { info.activeLayerId = Number(doc.activeLayer.id); } catch (e) {}
+    try {
+        info.historyCount = Number(doc.historyStates.length);
+        info.historyState = String(doc.activeHistoryState.name);
+    } catch (e) {}
+    info.selection = PSB.selectionBounds(doc);
+    info.guides = 0;
+    try { info.guides = Number(doc.guides.length); } catch (e) {}
+
+    info.openDocuments = [];
+    for (var d = 0; d < app.documents.length; d++) {
+        var other = app.documents[d];
+        var entry = { active: other === doc };
+        try { entry.id = Number(other.id); } catch (e) { entry.id = null; }
+        entry.name = String(other.name);
+        try { entry.saved = Boolean(other.saved); } catch (e) {}
+        try { entry.path = other.fullName.fsName; } catch (e) { entry.path = null; }
+        info.openDocuments.push(entry);
+    }
+
+    if (includeLayers && doc.layers) {
+        var bag = { count: 0, max: maxLayers, truncated: false };
+        var layers = [];
+        for (var i = 0; i < doc.layers.length; i++) {
+            if (bag.count >= bag.max) { bag.truncated = true; break; }
+            var li = PSB.layerInfo(doc.layers[i], 0, maxDepth, bag, i);
+            if (li) layers.push(li);
+        }
+        info.layerCount = Number(doc.layers.length);
+        info.layers = layers;
+        info.layersTruncated = bag.truncated;
+    }
+    return info;
+};
+
+PSB.exportImage = function (doc, filePath, options) {
+    options = options || {};
+    var format = String(options.format || "png").toLowerCase();
+    if (format === "jpeg") format = "jpg";
+    if (format !== "png" && format !== "jpg") throw new Error("format must be png or jpg");
+    var outFile = new File(String(filePath));
+    if (!outFile.parent.exists) outFile.parent.create();
+    var ext = "." + format;
+    if (outFile.name.toLowerCase().substr(-ext.length) !== ext) {
+        outFile = new File(outFile.fsName + ext);
+    }
+    if (outFile.exists && options.overwrite !== true) {
+        throw new Error("Output exists. Pass overwrite=true to replace: " + outFile.fsName);
+    }
+    var oldDialogs = app.displayDialogs;
+    app.displayDialogs = DialogModes.NO;
+    var dup = null;
+    try {
+        dup = doc.duplicate("__psbridge_export__", true);
+        if (!dup) throw new Error("Could not create an export duplicate.");
+        var maxWidth = options.maxWidth ? Number(options.maxWidth) : 0;
+        if (maxWidth > 0 && Number(dup.width.as("px")) > maxWidth) {
+            dup.resizeImage(UnitValue(maxWidth, "px"), null, null, ResampleMethod.BICUBIC);
+        }
+        if (format === "png") {
+            var png = new PNGSaveOptions();
+            png.compression = 6;
+            png.interlaced = false;
+            dup.saveAs(outFile, png, true, Extension.LOWERCASE);
+        } else {
+            var jpg = new JPEGSaveOptions();
+            jpg.quality = options.quality ? Number(options.quality) : 10;
+            jpg.embedColorProfile = true;
+            jpg.formatOptions = FormatOptions.STANDARDBASELINE;
+            dup.saveAs(outFile, jpg, true, Extension.LOWERCASE);
+        }
+        return {
+            path: outFile.fsName,
+            format: format,
+            width: Number(dup.width.as("px")),
+            height: Number(dup.height.as("px")),
+            bytes: Number(outFile.length)
+        };
+    } finally {
+        if (dup) {
+            try { dup.close(SaveOptions.DONOTSAVECHANGES); } catch (e) {}
+        }
+        try { app.activeDocument = doc; } catch (e) {}
+        app.displayDialogs = oldDialogs;
+    }
+};
+
+PSB.autoCutout = function () {
+    var desc = new ActionDescriptor();
+    desc.putBoolean(stringIDToTypeID("sampleAllLayers"), false);
+    executeAction(stringIDToTypeID("autoCutout"), desc, DialogModes.NO);
+};
+
+PSB.ensurePixelLayer = function (doc, rasterize) {
+    if (doc.activeLayer.typename !== "ArtLayer") {
+        throw new Error("Target must be a pixel ArtLayer, not a group: " + doc.activeLayer.name);
+    }
+    var kind = String(doc.activeLayer.kind);
+    if (kind !== "LayerKind.NORMAL") {
+        if (rasterize === true) {
+            doc.activeLayer.rasterize(RasterizeType.ENTIRELAYER);
+        } else {
+            throw new Error("Target layer is " + kind + ". Select a pixel layer or pass rasterize=true.");
+        }
+    }
+    return doc.activeLayer;
+};

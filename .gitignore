@@ -1,0 +1,50 @@
+# 运行数据、密钥与个人内容
+state/
+backups/
+samples/
+test-output/
+work/
+data/
+*.local
+*.secret
+*.log
+*.tmp
+*.bak
+
+# 图片与 Photoshop 文件（测试图由脚本即时生成）
+*.psd
+*.psb
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+*.tif
+*.tiff
+*.bmp
+*.ico
+*.svg
+
+# 依赖与缓存
+node_modules/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 编辑器与本地设置
+.vscode/
+.idea/
+*.swp
+*.swo
+*.user
+*.suo
+*.code-workspace
+
+# 临时参数与日志
+*.params.json
+ps-chat-*.json
+last-run.json
+history.jsonl
